@@ -11,8 +11,8 @@ android {
         applicationId = "com.devdoots.vyomacre"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "4.0"
+        versionCode = 6
+        versionName = "5.0"
         vectorDrawables { useSupportLibrary = true }
     }
     buildTypes {
@@ -44,4 +44,5 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.osmdroid:osmdroid-android:6.1.18")
+    implementation("io.coil-kt:coil-compose:2.7.0")
 }

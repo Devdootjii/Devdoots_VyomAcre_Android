@@ -59,7 +59,7 @@ fun AiScreen(vm: MainViewModel) {
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("VyomAI assistant", fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            Text("Gemini-powered • ask in any language", color = Green, fontSize = 11.sp)
+                            Text("AI assistant • ask in any language", color = Green, fontSize = 11.sp)
                         }
                     }
                 },
@@ -202,7 +202,9 @@ fun ProfileScreen(
     onMyRequests: () -> Unit,
     onAdmin: () -> Unit,
     onHelp: () -> Unit,
-    onAbout: () -> Unit
+    onAbout: () -> Unit,
+    onSettings: () -> Unit,
+    onPrivacy: () -> Unit
 ) {
     val user by vm.user.collectAsState()
     val myRoofs by vm.myRoofs.collectAsState()
@@ -294,8 +296,10 @@ fun ProfileScreen(
             Spacer(Modifier.height(14.dp))
             SectionTitle("More")
             Spacer(Modifier.height(8.dp))
+            MenuRow("Settings", "Change password and payout UPI ID") { onSettings() }
             MenuRow("Help centre", "FAQs about listing, verification and leasing") { onHelp() }
             MenuRow("About VyomAcre", "What this platform is and who built it") { onAbout() }
+            MenuRow("Privacy policy", "What data VyomAcre keeps and why") { onPrivacy() }
 
             Spacer(Modifier.height(14.dp))
             OutlinedButton(

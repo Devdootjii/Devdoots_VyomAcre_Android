@@ -253,6 +253,25 @@ fun ListingDetailScreen(vm: MainViewModel, roofId: String, onBack: () -> Unit) {
                 StatusBadge(r.status)
             }
 
+            if (r.media.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("Photos & video")
+                Spacer(Modifier.height(8.dp))
+                r.media.forEach { m ->
+                    GlassCard(padding = 10.dp, modifier = Modifier.padding(bottom = 10.dp)) {
+                        coil.compose.AsyncImage(
+                            model = m.url,
+                            contentDescription = if (m.media_type.contains("video")) "Rooftop video" else "Rooftop photo",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(200.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(14.dp))
             GlassCard {
                 DetailRow("Listing ID", r.id.take(18) + "…")
@@ -260,6 +279,8 @@ fun ListingDetailScreen(vm: MainViewModel, roofId: String, onBack: () -> Unit) {
                 DetailRow("Contact", r.phone_number)
                 DetailRow("Claimed area", "${r.area_sqft.toInt()} sq.ft")
                 DetailRow("GEE verified area", r.gee_estimated_area_sqft?.let { "${it.toInt()} sq.ft" } ?: "pending")
+                r.measured_area_sqft?.let { DetailRow("Measured by admin", "${it.toInt()} sq.ft") }
+                r.verified_by?.let { DetailRow("Verified by", it) }
                 DetailRow("Roof type", prettyType(r.roof_type))
                 DetailRow("Location", "${"%.5f".format(r.latitude)}, ${"%.5f".format(r.longitude)}")
                 DetailRow("Created", r.created_at?.take(19)?.replace("T", " ") ?: "—")

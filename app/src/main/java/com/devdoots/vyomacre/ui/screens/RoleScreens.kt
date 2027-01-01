@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.devdoots.vyomacre.data.LeaseDto
 import com.devdoots.vyomacre.ui.*
 import com.devdoots.vyomacre.ui.theme.*
 import com.devdoots.vyomacre.vm.MainViewModel
@@ -55,7 +56,7 @@ private fun ScreenBar(title: String, onBack: () -> Unit, actions: @Composable Ro
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MyRoofsScreen(vm: MainViewModel, onBack: () -> Unit, onAdd: () -> Unit) {
+fun MyRoofsScreen(vm: MainViewModel, onBack: () -> Unit, onMedia: (String) -> Unit, onAdd: () -> Unit) {
     val myRoofs by vm.myRoofs.collectAsState()
     LaunchedEffect(Unit) { vm.loadMyRoofs() }
 
@@ -102,6 +103,13 @@ fun MyRoofsScreen(vm: MainViewModel, onBack: () -> Unit, onAdd: () -> Unit) {
                             Spacer(Modifier.height(9.dp))
                             Text(it, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                         }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = { onMedia(roof.id) },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Green.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+                        ) { Text("Photos & video (${roof.media.size})", fontSize = 12.sp) }
                     }
                 }
             }
@@ -111,7 +119,7 @@ fun MyRoofsScreen(vm: MainViewModel, onBack: () -> Unit, onAdd: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddRoofScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun AddRoofScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> Unit) {
     val context = LocalContext.current
     val busy by vm.busy.collectAsState()
 
@@ -226,7 +234,7 @@ fun AddRoofScreen(vm: MainViewModel, onBack: () -> Unit) {
                         lo !in -180.0..180.0 -> localError = "Longitude must be between -180 and 180."
                         else -> {
                             localError = null
-                            vm.addRoof(area.trim().toDoubleOrNull(), type, la, lo) { onBack() }
+                            vm.addRoof(area.trim().toDoubleOrNull(), type, la, lo) { created -> onCreated(created.id) }
                         }
                     }
                 },
@@ -292,6 +300,11 @@ fun InboxScreen(vm: MainViewModel, onBack: () -> Unit, onAgreement: (String) -> 
     val incoming by vm.incomingLeases.collectAsState()
     LaunchedEffect(Unit) { vm.loadIncomingLeases() }
 
+    var acceptFor by remember { mutableStateOf<LeaseDto?>(null) }
+    var rentText by remember { mutableStateOf("") }
+    var monthsText by remember { mutableStateOf("") }
+    var startText by remember { mutableStateOf("") }
+
     Scaffold(
         containerColor = Bg,
         topBar = {
@@ -331,7 +344,7 @@ fun InboxScreen(vm: MainViewModel, onBack: () -> Unit, onAgreement: (String) -> 
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
-                                    onClick = { vm.decideLease(lease.id, "accepted") },
+                                    onClick = { acceptFor = lease },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = GreenDark)
                                 ) { Text("Accept", fontWeight = FontWeight.Bold) }
@@ -347,6 +360,83 @@ fun InboxScreen(vm: MainViewModel, onBack: () -> Unit, onAgreement: (String) -> 
                 }
             }
         }
+    }
+
+    val target = acceptFor
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { acceptFor = null },
+            containerColor = Panel,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("Accept lease request", color = TextMain, fontFamily = SpaceGrotesk) },
+            text = {
+                Column {
+                    Text(
+                        "Set the agreed terms for ${target.company_name}. You can also add them later from the agreement.",
+                        color = Muted, fontSize = 12.5.sp, lineHeight = 18.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = rentText,
+                        onValueChange = { rentText = it.filter { c -> c.isDigit() } },
+                        label = { Text("Monthly rent (₹)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Green, unfocusedBorderColor = Line2,
+                            focusedLabelColor = Green, unfocusedLabelColor = Muted,
+                            focusedTextColor = TextMain, unfocusedTextColor = TextMain,
+                            cursorColor = Green, focusedContainerColor = Panel2, unfocusedContainerColor = Panel2
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                    )
+                    OutlinedTextField(
+                        value = monthsText,
+                        onValueChange = { monthsText = it.filter { c -> c.isDigit() } },
+                        label = { Text("Lease length (months)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Green, unfocusedBorderColor = Line2,
+                            focusedLabelColor = Green, unfocusedLabelColor = Muted,
+                            focusedTextColor = TextMain, unfocusedTextColor = TextMain,
+                            cursorColor = Green, focusedContainerColor = Panel2, unfocusedContainerColor = Panel2
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                    )
+                    OutlinedTextField(
+                        value = startText,
+                        onValueChange = { startText = it },
+                        label = { Text("Start date (YYYY-MM-DD)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Green, unfocusedBorderColor = Line2,
+                            focusedLabelColor = Green, unfocusedLabelColor = Muted,
+                            focusedTextColor = TextMain, unfocusedTextColor = TextMain,
+                            cursorColor = Green, focusedContainerColor = Panel2, unfocusedContainerColor = Panel2
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.decideLease(
+                        target.id,
+                        "accepted",
+                        rentText.toIntOrNull(),
+                        monthsText.toIntOrNull(),
+                        startText.takeIf { it.isNotBlank() }
+                    )
+                    acceptFor = null
+                    rentText = ""; monthsText = ""; startText = ""
+                }) { Text("Accept", color = Green, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { acceptFor = null }) { Text("Cancel", color = Muted) }
+            }
+        )
     }
 }
 
@@ -401,6 +491,8 @@ fun MyRequestsScreen(vm: MainViewModel, onBack: () -> Unit, onAgreement: (String
 fun AdminScreen(vm: MainViewModel, onBack: () -> Unit) {
     val stats by vm.stats.collectAsState()
     val roofs by vm.adminRoofs.collectAsState()
+    val users by vm.adminUsers.collectAsState()
+    val leases by vm.adminLeases.collectAsState()
     LaunchedEffect(Unit) { vm.loadAdmin() }
 
     Scaffold(
@@ -472,6 +564,51 @@ fun AdminScreen(vm: MainViewModel, onBack: () -> Unit) {
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger)
                                 ) { Text("Reject") }
                             }
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("Accounts", "${users.size} account(s) on VyomAcre.") }
+            if (users.isEmpty()) {
+                item { EmptyState("No accounts to show.") }
+            } else {
+                items(users) { u ->
+                    GlassCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(u.name, color = TextMain, fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                Spacer(Modifier.height(3.dp))
+                                Text(u.email, color = Muted, fontSize = 12.sp)
+                                Text(u.phone, color = Muted, fontSize = 12.sp)
+                            }
+                            StatusBadge(u.role)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("${u.roofs} rooftop(s) • ${u.requests} request(s)", color = Muted, fontSize = 11.5.sp)
+                    }
+                }
+            }
+
+            item { SectionTitle("All lease requests", "${leases.size} request(s) across the platform.") }
+            if (leases.isEmpty()) {
+                item { EmptyState("No lease requests yet.") }
+            } else {
+                items(leases) { l ->
+                    GlassCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(l.company_name, color = TextMain, fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                Spacer(Modifier.height(3.dp))
+                                l.roof?.let { r ->
+                                    Text("${prettyType(r.roof_type)} rooftop • ${r.area_sqft.toInt()} sq.ft", color = Muted, fontSize = 12.sp)
+                                    Text("Owner: ${r.owner_name}", color = Muted, fontSize = 12.sp)
+                                }
+                                l.seeker?.let { s ->
+                                    Text("Business: ${s.name} (${s.email})", color = Muted, fontSize = 12.sp)
+                                }
+                            }
+                            StatusBadge(l.status)
                         }
                     }
                 }

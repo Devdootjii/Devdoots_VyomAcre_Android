@@ -5,12 +5,16 @@ import android.content.Intent
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -18,13 +22,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import com.devdoots.vyomacre.data.LeaseDto
+import com.devdoots.vyomacre.data.AgreementDto
 import com.devdoots.vyomacre.ui.*
 import com.devdoots.vyomacre.ui.theme.*
 import com.devdoots.vyomacre.vm.MainViewModel
@@ -48,9 +53,12 @@ private fun wrap(text: String, max: Int): List<String> {
     return out
 }
 
+private fun money(v: Int?): String =
+    if (v == null) "—" else "₹" + v.toString().reversed().chunked(3).joinToString(",").reversed()
+
 object AgreementPdf {
 
-    fun create(context: Context, lease: LeaseDto, roofLabel: String, counterparty: String): File {
+    fun create(context: Context, a: AgreementDto): File {
         val doc = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
         val page = doc.startPage(pageInfo)
@@ -62,18 +70,9 @@ object AgreementPdf {
 
         var y = 64f
 
-        fun text(
-            value: String,
-            size: Float = 11f,
-            bold: Boolean = false,
-            indent: Float = 48f,
-            gap: Float = 6f
-        ) {
+        fun text(value: String, size: Float = 11f, bold: Boolean = false, indent: Float = 48f, gap: Float = 6f) {
             paint.textSize = size
-            paint.typeface = Typeface.create(
-                Typeface.SANS_SERIF,
-                if (bold) Typeface.BOLD else Typeface.NORMAL
-            )
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
             for (l in wrap(value, ((595 - indent * 2) / (size * 0.52f)).toInt())) {
                 canvas.drawText(l, indent, y, paint)
                 y += size + 6f
@@ -82,51 +81,47 @@ object AgreementPdf {
         }
 
         text("VyomAcre", 22f, bold = true, gap = 2f)
-        text("Rooftop lease agreement — draft", 12f, gap = 18f)
+        text("Rooftop lease agreement — ${a.agreement_no}", 12f, gap = 16f)
 
         text("Parties", 13f, bold = true, gap = 4f)
-        text("Owner side: the property owner who listed the rooftop on VyomAcre.")
-        text("Business side: $counterparty (the lease requester).")
+        text("Owner: ${a.owner.name}${a.owner.phone?.let { " · $it" } ?: ""}")
+        text("Business: ${a.seeker.name} (${a.seeker.company_name_or_blank()})")
         y += 8f
 
         text("Property", 13f, bold = true, gap = 4f)
-        text(roofLabel)
-        text("Listing reference: ${lease.roof_id}")
-        y += 8f
-
-        text("Request details", 13f, bold = true, gap = 4f)
-        text("Request ID: ${lease.id}")
-        text("Company: ${lease.company_name}")
-        text("Status: ${lease.status.uppercase()}")
-        text("Created: ${lease.created_at?.take(19)?.replace("T", " ") ?: "—"}")
+        text("${a.roof.roof_type.replaceFirstChar { it.uppercase() }} rooftop · ${a.roof.area_sqft.toInt()} sq.ft")
+        text("Location: ${"%.5f".format(a.roof.latitude)}, ${"%.5f".format(a.roof.longitude)}")
+        text("Verification: ${a.roof.verification_status.replace("_", " ")}")
         y += 8f
 
         text("Terms", 13f, bold = true, gap = 4f)
-        text(
-            "The business installs and maintains its own equipment on the rooftop. " +
-                "Lease duration, rent per square foot, escalation and exit clauses are to be " +
-                "finalised between the two parties before signing."
-        )
+        text("Monthly rent: ${money(a.terms.monthly_rent)}")
+        text("Lease length: ${a.terms.lease_months?.let { "$it months" } ?: "—"}")
+        text("Start date: ${a.terms.start_date ?: "—"}")
+        text("Total payable: ${money(a.terms.total_payable)}")
+        y += 8f
+
+        text("Status", 13f, bold = true, gap = 4f)
+        text("Agreement status: ${a.status.uppercase()}")
+        text("Accepted on: ${a.accepted_on?.take(19)?.replace("T", " ") ?: "—"}")
         y += 8f
 
         text("Disclaimer", 13f, bold = true, gap = 4f)
         text(
-            "This document is generated by the VyomAcre app from the lease request record. " +
-                "It is a draft for discussion and is not a legally executed contract. " +
+            "This document is generated by the VyomAcre app from the accepted lease record. " +
                 "Both parties should review the final terms with their own advisors before signing."
         )
 
         canvas.drawText(
             "Generated by VyomAcre • Team Devdoots",
-            48f,
-            800f,
+            48f, 800f,
             paint.apply { textSize = 9f; color = android.graphics.Color.GRAY }
         )
 
         doc.finishPage(page)
 
         val dir = File(context.cacheDir, "agreements").apply { mkdirs() }
-        val file = File(dir, "VyomAcre-Agreement-${lease.id.take(8)}.pdf")
+        val file = File(dir, "VyomAcre-Agreement-${a.agreement_no}.pdf")
         file.outputStream().use { doc.writeTo(it) }
         doc.close()
         return file
@@ -137,24 +132,24 @@ object AgreementPdf {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "VyomAcre lease agreement (draft)")
+            putExtra(Intent.EXTRA_SUBJECT, "VyomAcre lease agreement")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Share agreement"))
     }
 }
 
+private fun com.devdoots.vyomacre.data.AgreementPartyDto.company_name_or_blank(): String = name
+
 /* ------------------------------ agreement screen --------------------------- */
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AgreementScreen(vm: MainViewModel, leaseId: String, onBack: () -> Unit) {
+fun AgreementScreen(vm: MainViewModel, leaseId: String, onBack: () -> Unit, onRent: () -> Unit) {
     val context = LocalContext.current
-    val mine by vm.myLeases.collectAsState()
-    val incoming by vm.incomingLeases.collectAsState()
-    val user by vm.user.collectAsState()
+    val agreement by vm.agreement.collectAsState()
 
-    val lease = (mine + incoming).firstOrNull { it.id == leaseId }
+    LaunchedEffect(leaseId) { vm.loadAgreement(leaseId) }
 
     Scaffold(
         containerColor = Bg,
@@ -169,63 +164,74 @@ fun AgreementScreen(vm: MainViewModel, leaseId: String, onBack: () -> Unit) {
         }
     ) { padding ->
         Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)
         ) {
-            HeroPanel(
-                "Digital agreement",
-                "Generate a paperless draft agreement from this lease request and share it as a PDF.",
-                badge = "Beta"
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            if (lease == null) {
-                EmptyState("This lease request could not be found.")
+            val a = agreement
+            if (a == null) {
+                LoadingRow("Loading agreement…")
                 return@Column
             }
 
+            HeroPanel(
+                "Agreement ${a.agreement_no}",
+                "Accepted on ${a.accepted_on?.take(19)?.replace("T", " ") ?: "—"}",
+                badge = a.status
+            )
+
+            Spacer(Modifier.height(16.dp))
+
             GlassCard {
-                DetailRow("Company", lease.company_name)
-                DetailRow("Rooftop", lease.roof_id.take(18) + "…")
-                DetailRow("Status", lease.status.uppercase())
-                DetailRow("Created", lease.created_at?.take(19)?.replace("T", " ") ?: "—")
-                DetailRow("Your role", user?.role ?: "—")
+                Text("Parties", color = Green, fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                DetailRow("Owner", a.owner.name)
+                a.owner.phone?.let { DetailRow("Owner phone", it) }
+                a.owner.upi_id?.let { DetailRow("Owner UPI", it) }
+                DetailRow("Business", a.seeker.name)
+                a.seeker.phone?.let { DetailRow("Business phone", it) }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                Text("Property", color = Green, fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                DetailRow("Type", prettyType(a.roof.roof_type))
+                DetailRow("Area", "${a.roof.area_sqft.toInt()} sq.ft")
+                DetailRow("Location", "${"%.5f".format(a.roof.latitude)}, ${"%.5f".format(a.roof.longitude)}")
+                DetailRow("Verification", a.roof.verification_status.replace("_", " "))
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                Text("Terms", color = Green, fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                DetailRow("Monthly rent", money(a.terms.monthly_rent))
+                DetailRow("Lease length", a.terms.lease_months?.let { "$it months" } ?: "—")
+                DetailRow("Start date", a.terms.start_date ?: "—")
+                DetailRow("Total payable", money(a.terms.total_payable))
             }
 
             Spacer(Modifier.height(18.dp))
 
             Button(
                 onClick = {
-                    val file = AgreementPdf.create(
-                        context,
-                        lease,
-                        "Rooftop listing ${lease.roof_id}",
-                        lease.company_name
-                    )
+                    val file = AgreementPdf.create(context, a)
                     AgreementPdf.share(context, file)
                 },
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = GreenDark)
-            ) {
-                Text("Generate & share PDF", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            }
+            ) { Text("Download / share PDF", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
 
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "The PDF is generated on your phone from the lease request record. It is a draft " +
-                    "for discussion, not a legally executed contract — both sides should review the " +
-                    "final terms before signing.",
-                color = Muted,
-                fontSize = 11.5.sp,
-                lineHeight = 17.sp
-            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onRent,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Line2),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+            ) { Text("Rent ledger") }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(20.dp))
             VersionTag()
             Spacer(Modifier.height(20.dp))
         }
@@ -240,35 +246,404 @@ private fun DetailRow(label: String, value: String) {
     }
 }
 
-/* ------------------------------- forgot password --------------------------- */
+/* ------------------------------- rent ledger ------------------------------- */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RentScreen(vm: MainViewModel, leaseId: String, onBack: () -> Unit) {
+    val rent by vm.rent.collectAsState()
+    val context = LocalContext.current
+
+    LaunchedEffect(leaseId) { vm.loadRent(leaseId) }
+
+    Scaffold(
+        containerColor = Bg,
+        topBar = {
+            TopAppBar(
+                title = { Text("Rent ledger", fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back", tint = TextMain) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Panel, titleContentColor = TextMain)
+            )
+        }
+    ) { padding ->
+        val r = rent
+        if (r == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                LoadingRow("Loading rent ledger…")
+            }
+            return@Scaffold
+        }
+
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Months", r.summary.months.toString(), Modifier.weight(1f))
+                    StatTile("Paid", money(r.summary.paid), Modifier.weight(1f), Green)
+                    StatTile("Due", money(r.summary.due), Modifier.weight(1f), Amber)
+                }
+            }
+
+            if (r.entries.isEmpty()) {
+                item {
+                    GlassCard {
+                        Text(
+                            "No rent schedule yet.",
+                            color = TextMain,
+                            fontFamily = SpaceGrotesk,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            if (r.can_edit) "Generate the month-by-month list from the agreed terms."
+                            else "The owner hasn't generated the rent schedule yet.",
+                            color = Muted, fontSize = 12.5.sp
+                        )
+                        if (r.can_edit) {
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = { vm.createRentSchedule(leaseId) },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = GreenDark)
+                            ) { Text("Create rent schedule", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
+
+            items(r.entries) { entry ->
+                GlassCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.period, color = TextMain, fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Spacer(Modifier.height(3.dp))
+                            Text(money(entry.amount), color = Text2, fontSize = 13.sp)
+                            entry.paid_on?.let { Text("Paid on $it", color = Muted, fontSize = 11.5.sp) }
+                        }
+                        StatusBadge(entry.status)
+                    }
+                    if (r.can_edit) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (entry.status != "paid") {
+                                Button(
+                                    onClick = { vm.markRent(leaseId, entry.id, "paid") },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = GreenDark)
+                                ) { Text("Mark paid", fontWeight = FontWeight.Bold) }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { vm.markRent(leaseId, entry.id, "due") },
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, Line2),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Muted)
+                                ) { Text("Mark due") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            r.upi_id?.let { upi ->
+                item {
+                    GlassCard {
+                        Text("Owner UPI", color = Green, fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Text(upi, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val amount = r.entries.firstOrNull { it.status != "paid" }?.amount ?: 0
+                                val uri = Uri.parse("upi://pay?pa=$upi&am=$amount&cu=INR&tn=VyomAcre%20rent")
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Green.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+                        ) { Text("Pay next month via UPI") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------- settings -------------------------------- */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
+    val user by vm.user.collectAsState()
+    val busy by vm.busy.collectAsState()
+
+    var current by remember { mutableStateOf("") }
+    var next by remember { mutableStateOf("") }
+    var upi by remember { mutableStateOf(user?.upi_id ?: "") }
+
+    LaunchedEffect(user) {
+        if (upi.isBlank()) upi = user?.upi_id ?: ""
+    }
+
+    Scaffold(
+        containerColor = Bg,
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings", fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back", tint = TextMain) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Panel, titleContentColor = TextMain)
+            )
+        }
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)
+        ) {
+            SectionTitle("Change password")
+            Spacer(Modifier.height(10.dp))
+
+            PasswordField("Current password", current) { current = it }
+            PasswordField("New password (6+ chars)", next) { next = it }
+
+            Button(
+                onClick = { vm.changePassword(current, next) { current = ""; next = "" } },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = GreenDark)
+            ) { Text("Update password", fontWeight = FontWeight.Bold) }
+
+            Spacer(Modifier.height(24.dp))
+            SectionTitle("Payout UPI ID", "Owners — where rent should be sent.")
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = upi,
+                onValueChange = { upi = it },
+                label = { Text("UPI ID (name@okhdfcbank)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Green,
+                    unfocusedBorderColor = Line2,
+                    focusedLabelColor = Green,
+                    unfocusedLabelColor = Muted,
+                    focusedTextColor = TextMain,
+                    unfocusedTextColor = TextMain,
+                    cursorColor = Green,
+                    focusedContainerColor = Panel2,
+                    unfocusedContainerColor = Panel2
+                ),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+            )
+
+            Button(
+                onClick = { vm.setUpiId(upi) { } },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = GreenDark)
+            ) { Text("Save UPI ID", fontWeight = FontWeight.Bold) }
+
+            Spacer(Modifier.height(26.dp))
+            VersionTag()
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
 
 @Composable
-fun ForgotPasswordDialog(onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Panel,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text("Password reset", color = TextMain, fontFamily = SpaceGrotesk) },
-        text = {
-            Column {
-                Text(
-                    "Password reset isn't live on the backend yet — it's on the VyomAcre roadmap " +
-                        "(email verification + reset flows).",
-                    color = Muted,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "For now, contact Team Devdoots and they can reset your account from the admin side.",
-                    color = Text2,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Got it", color = Green, fontWeight = FontWeight.SemiBold) }
-        }
+private fun PasswordField(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Green,
+            unfocusedBorderColor = Line2,
+            focusedLabelColor = Green,
+            unfocusedLabelColor = Muted,
+            focusedTextColor = TextMain,
+            unfocusedTextColor = TextMain,
+            cursorColor = Green,
+            focusedContainerColor = Panel2,
+            unfocusedContainerColor = Panel2
+        ),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
     )
+}
+
+/* ---------------------------- forgot / reset ------------------------------ */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ForgotPasswordScreen(vm: MainViewModel, onBack: () -> Unit) {
+    val busy by vm.busy.collectAsState()
+    var email by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+
+    Scaffold(
+        containerColor = Bg,
+        topBar = {
+            TopAppBar(
+                title = { Text("Forgot password", fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back", tint = TextMain) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Panel, titleContentColor = TextMain)
+            )
+        }
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)
+        ) {
+            HeroPanel(
+                "Reset your password",
+                "We'll email you a reset link if the address is registered.",
+                badge = "Account recovery"
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Account email") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Green,
+                    unfocusedBorderColor = Line2,
+                    focusedLabelColor = Green,
+                    unfocusedLabelColor = Muted,
+                    focusedTextColor = TextMain,
+                    unfocusedTextColor = TextMain,
+                    cursorColor = Green,
+                    focusedContainerColor = Panel2,
+                    unfocusedContainerColor = Panel2
+                ),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+            )
+
+            Button(
+                onClick = { vm.forgotPassword(email) },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = GreenDark)
+            ) { Text("Send reset link", fontWeight = FontWeight.Bold) }
+
+            Spacer(Modifier.height(24.dp))
+            SectionTitle("Have a reset token?", "Paste the token from the email.")
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                label = { Text("Reset token") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Green,
+                    unfocusedBorderColor = Line2,
+                    focusedLabelColor = Green,
+                    unfocusedLabelColor = Muted,
+                    focusedTextColor = TextMain,
+                    unfocusedTextColor = TextMain,
+                    cursorColor = Green,
+                    focusedContainerColor = Panel2,
+                    unfocusedContainerColor = Panel2
+                ),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+            )
+            PasswordField("New password (6+ chars)", newPassword) { newPassword = it }
+
+            Button(
+                onClick = { vm.resetPassword(token, newPassword) { onBack() } },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = GreenDark)
+            ) { Text("Set new password", fontWeight = FontWeight.Bold) }
+
+            Spacer(Modifier.height(20.dp))
+            VersionTag()
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/* -------------------------------- privacy --------------------------------- */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PrivacyScreen(onBack: () -> Unit) {
+    Scaffold(
+        containerColor = Bg,
+        topBar = {
+            TopAppBar(
+                title = { Text("Privacy policy", fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back", tint = TextMain) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Panel, titleContentColor = TextMain)
+            )
+        }
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)
+        ) {
+            HeroPanel(
+                "Your data, and what we do with it",
+                "VyomAcre is built around consent and role-based access.",
+                badge = "Privacy"
+            )
+            Spacer(Modifier.height(16.dp))
+
+            PrivacyBlock(
+                "What we collect",
+                "Your name, email, phone number and (for owners) your UPI ID, plus the rooftop details you submit: area, roof type, coordinates and any photos or video you upload."
+            )
+            PrivacyBlock(
+                "Why we collect it",
+                "To run your account, verify a rooftop on satellite imagery, show it to businesses and connect the two sides of a lease. Phone numbers are only shared with the other party once a lease request is accepted."
+            )
+            PrivacyBlock(
+                "Who can see it",
+                "Owners, the business that sent a request, and VyomAcre admins. Nobody else can read an agreement or a rent ledger."
+            )
+            PrivacyBlock(
+                "Where it lives",
+                "Account and rooftop data are stored on our PostgreSQL database. Photos and video are stored on Cloudinary and served over HTTPS."
+            )
+            PrivacyBlock(
+                "Your choices",
+                "You can delete a rooftop from the app, and you can ask Team Devdoots to delete your account at any time. By creating an account you consent to this handling of your data."
+            )
+
+            Spacer(Modifier.height(20.dp))
+            VersionTag()
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun PrivacyBlock(title: String, body: String) {
+    GlassCard(modifier = Modifier.padding(bottom = 12.dp)) {
+        Text(title, color = TextMain, fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Spacer(Modifier.height(5.dp))
+        Text(body, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+    }
 }

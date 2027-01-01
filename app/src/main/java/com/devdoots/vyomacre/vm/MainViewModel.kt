@@ -1,6 +1,7 @@
 package com.devdoots.vyomacre.vm
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.devdoots.vyomacre.data.*
@@ -19,6 +20,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ai = ApiClient.ai()
     private val session = ApiClient.session()
 
+    /* ------------------------------ session ----------------------------- */
+
     private val _user = MutableStateFlow(session.user)
     val user: StateFlow<UserDto?> = _user
 
@@ -36,6 +39,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeToast() { _toast.value = null }
     fun consumeError() { _error.value = null }
+
+    /* ------------------------------- data ------------------------------- */
 
     private val _roofs = MutableStateFlow<List<RoofDto>>(emptyList())
     val roofs: StateFlow<List<RoofDto>> = _roofs
@@ -61,17 +66,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _adminRoofs = MutableStateFlow<List<RoofDto>>(emptyList())
     val adminRoofs: StateFlow<List<RoofDto>> = _adminRoofs
 
+    private val _adminUsers = MutableStateFlow<List<AdminUserDto>>(emptyList())
+    val adminUsers: StateFlow<List<AdminUserDto>> = _adminUsers
+
+    private val _adminLeases = MutableStateFlow<List<AdminLeaseDto>>(emptyList())
+    val adminLeases: StateFlow<List<AdminLeaseDto>> = _adminLeases
+
     private val _detail = MutableStateFlow<RoofDto?>(null)
     val detail: StateFlow<RoofDto?> = _detail
 
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading
 
+    private val _mediaConfig = MutableStateFlow<MediaConfigDto?>(null)
+    val mediaConfig: StateFlow<MediaConfigDto?> = _mediaConfig
+
+    private val _uploading = MutableStateFlow(false)
+    val uploading: StateFlow<Boolean> = _uploading
+
+    private val _agreement = MutableStateFlow<AgreementDto?>(null)
+    val agreement: StateFlow<AgreementDto?> = _agreement
+
+    private val _rent = MutableStateFlow<RentLedgerDto?>(null)
+    val rent: StateFlow<RentLedgerDto?> = _rent
+
+    private val _aiStatus = MutableStateFlow<AiStatusDto?>(null)
+    val aiStatus: StateFlow<AiStatusDto?> = _aiStatus
+
+    private val _capabilities = MutableStateFlow<AuthCapabilitiesDto?>(null)
+    val capabilities: StateFlow<AuthCapabilitiesDto?> = _capabilities
+
     private val _chat = MutableStateFlow(
         listOf(
             ChatLine(
                 false,
-                "Namaste! Main VyomAcre ka AI assistant hoon. Rooftop list karna, satellite verification, lease process — kuch bhi poochhiye, Hindi ya English me."
+                "Namaste! Main VyomAcre ka AI assistant hoon. Rooftop list karna, satellite verification, lease process — kuch bhi poochhiye, kisi bhi language me."
             )
         )
     )
@@ -102,8 +131,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 401 -> "Session expired. Please sign in again."
                 403 -> "You don't have permission for this action."
                 404 -> "Not found."
-                409 -> "An account with this email or phone already exists."
-                503 -> "The AI assistant is not configured on the server yet (GEMINI_API_KEY missing)."
+                409 -> "That conflicts with something already there (409)."
+                422 -> "The server rejected some of the values (422)."
+                503 -> "The AI assistant is not configured on the server yet."
                 else -> "Server error (${t.code()})."
             }
         }
@@ -118,6 +148,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /* ------------------------------- auth ------------------------------- */
+
+    fun loadCapabilities() {
+        viewModelScope.launch {
+            runCatching { api.capabilities().data }.onSuccess { _capabilities.value = it }
+        }
+    }
 
     fun login(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
@@ -141,7 +177,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun signup(name: String, email: String, phone: String, password: String, role: String) {
+    fun signup(name: String, email: String, phone: String, password: String, role: String, consent: Boolean) {
         if (name.isBlank() || email.isBlank() || phone.isBlank() || password.length < 6) {
             _error.value = "Fill every field. Password must be at least 6 characters."
             return
@@ -150,10 +186,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _error.value = "Phone number must be exactly 10 digits."
             return
         }
+        if (!consent) {
+            _error.value = "Please accept the privacy policy to continue."
+            return
+        }
         _busy.value = true
         viewModelScope.launch {
             try {
-                val res = api.signup(SignupRequest(name.trim(), email.trim(), phone.trim(), password, role))
+                val res = api.signup(SignupRequest(name.trim(), email.trim(), phone.trim(), password, role, consent))
                 val data = res.data
                 session.save(data?.token, data?.user)
                 _user.value = data?.user
@@ -178,7 +218,90 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _incomingLeases.value = emptyList()
         _stats.value = null
         _adminRoofs.value = emptyList()
+        _adminUsers.value = emptyList()
+        _adminLeases.value = emptyList()
         _detail.value = null
+        _agreement.value = null
+        _rent.value = null
+    }
+
+    fun forgotPassword(email: String) {
+        if (email.isBlank()) {
+            _error.value = "Enter your account email first."
+            return
+        }
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                api.forgotPassword(ForgotPasswordRequest(email.trim()))
+                _toast.value = "If that email exists, a reset link is on its way. Check your inbox."
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun resetPassword(token: String, newPassword: String, onDone: () -> Unit) {
+        if (token.isBlank() || newPassword.length < 6) {
+            _error.value = "Enter the reset token and a password of at least 6 characters."
+            return
+        }
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                api.resetPassword(ResetPasswordRequest(token.trim(), newPassword))
+                _toast.value = "Password updated. You can sign in now."
+                onDone()
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun changePassword(current: String, newPassword: String, onDone: () -> Unit) {
+        if (current.isBlank() || newPassword.length < 6) {
+            _error.value = "Enter your current password and a new one (6+ characters)."
+            return
+        }
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                api.changePassword(ChangePasswordRequest(current, newPassword))
+                _toast.value = "Password changed."
+                onDone()
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun setUpiId(upi: String, onDone: () -> Unit) {
+        if (upi.isBlank() || !upi.contains("@")) {
+            _error.value = "Enter a valid UPI ID (like name@okhdfcbank)."
+            return
+        }
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                val updated = api.setUpiId(UpiIdRequest(upi.trim())).data
+                if (updated != null) {
+                    _user.value = updated
+                    session.user = updated
+                }
+                _toast.value = "UPI ID saved."
+                onDone()
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            } finally {
+                _busy.value = false
+            }
+        }
     }
 
     /* ------------------------------ loading ----------------------------- */
@@ -186,6 +309,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAll() {
         loadRoofs()
         loadVerified()
+        loadMediaConfig()
         when (_user.value?.role) {
             "owner" -> { loadMyRoofs(); loadIncomingLeases() }
             "seeker" -> loadMyLeases()
@@ -263,6 +387,106 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 _stats.value = api.adminStats().data
                 _adminRoofs.value = api.adminRoofs().data ?: emptyList()
+                _adminUsers.value = api.adminUsers().data?.users ?: emptyList()
+                _adminLeases.value = api.adminLeases().data?.leases ?: emptyList()
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            }
+        }
+    }
+
+    /* ------------------------------ media ------------------------------- */
+
+    fun loadMediaConfig() {
+        viewModelScope.launch {
+            runCatching { api.mediaConfig().data }.onSuccess { _mediaConfig.value = it }
+        }
+    }
+
+    fun uploadMedia(roofId: String, uri: Uri, isVideo: Boolean) {
+        val cfg = _mediaConfig.value
+        if (cfg == null || !cfg.enabled || cfg.cloud_name.isNullOrBlank() || cfg.upload_preset.isNullOrBlank()) {
+            _error.value = "Photo/video uploads are not switched on for this server."
+            return
+        }
+        _uploading.value = true
+        viewModelScope.launch {
+            try {
+                val url = MediaUploader.upload(
+                    getApplication(), cfg.cloud_name!!, cfg.upload_preset!!, uri, isVideo
+                )
+                if (url.isNullOrBlank()) {
+                    _error.value = "Upload failed. Check your connection and try again."
+                } else {
+                    api.addRoofMedia(roofId, RoofMediaCreate(url, if (isVideo) "video" else "photo"))
+                    _toast.value = if (isVideo) "Video added." else "Photo added."
+                    loadRoof(roofId)
+                    loadMyRoofs()
+                }
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            } finally {
+                _uploading.value = false
+            }
+        }
+    }
+
+    fun deleteMedia(roofId: String, mediaId: String) {
+        viewModelScope.launch {
+            try {
+                api.deleteRoofMedia(roofId, mediaId)
+                _toast.value = "Removed."
+                loadRoof(roofId)
+                loadMyRoofs()
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            }
+        }
+    }
+
+    /* ---------------------------- agreement ----------------------------- */
+
+    fun loadAgreement(leaseId: String) {
+        _agreement.value = null
+        viewModelScope.launch {
+            try {
+                _agreement.value = api.agreement(leaseId).data
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            }
+        }
+    }
+
+    /* ------------------------------ rent -------------------------------- */
+
+    fun loadRent(leaseId: String) {
+        _rent.value = null
+        viewModelScope.launch {
+            try {
+                _rent.value = api.rentLedger(leaseId).data
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            }
+        }
+    }
+
+    fun createRentSchedule(leaseId: String) {
+        viewModelScope.launch {
+            try {
+                val months = api.createRentSchedule(leaseId).data?.months ?: 0
+                _toast.value = "$months month(s) of rent scheduled."
+                loadRent(leaseId)
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            }
+        }
+    }
+
+    fun markRent(leaseId: String, entryId: String, status: String) {
+        viewModelScope.launch {
+            try {
+                api.markRentEntry(leaseId, entryId, RentMarkUpdate(status))
+                loadRent(leaseId)
             } catch (t: Throwable) {
                 _error.value = messageOf(t)
             }
@@ -271,15 +495,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------ actions ----------------------------- */
 
-    fun addRoof(area: Double?, type: String, lat: Double, lon: Double, onDone: () -> Unit) {
+    fun addRoof(area: Double?, type: String, lat: Double, lon: Double, onDone: (RoofDto) -> Unit) {
         _busy.value = true
         viewModelScope.launch {
             try {
-                api.addRoof(RoofCreateRequest(area, type, lat, lon))
+                val created = api.addRoof(RoofCreateRequest(area, type, lat, lon)).data
                 _toast.value = "Rooftop submitted — satellite verification is running."
                 loadMyRoofs()
                 loadRoofs()
-                onDone()
+                if (created != null) onDone(created)
             } catch (t: Throwable) {
                 _error.value = messageOf(t)
             } finally {
@@ -308,11 +532,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun decideLease(id: String, status: String) {
+    fun decideLease(
+        id: String,
+        status: String,
+        monthlyRent: Int? = null,
+        leaseMonths: Int? = null,
+        startDate: String? = null
+    ) {
         viewModelScope.launch {
             try {
-                api.updateLease(id, LeaseStatusUpdate(status))
-                _toast.value = "Request ${status}."
+                api.updateLease(id, LeaseTermsUpdate(status, monthlyRent, leaseMonths, startDate))
+                _toast.value = "Request $status."
                 loadIncomingLeases()
             } catch (t: Throwable) {
                 _error.value = messageOf(t)
@@ -324,7 +554,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 api.updateRoofStatus(id, RoofStatusUpdate(status))
-                _toast.value = "Listing ${status}."
+                _toast.value = "Listing $status."
+                loadAdmin()
+                loadRoofs()
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            }
+        }
+    }
+
+    fun verifyRoof(id: String, measuredArea: Double?, note: String?) {
+        viewModelScope.launch {
+            try {
+                api.verifyRoof(id, RoofVerifyRequest(measuredArea, note))
+                _toast.value = "Listing verified."
+                loadAdmin()
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            }
+        }
+    }
+
+    fun rejectRoof(id: String, note: String?) {
+        viewModelScope.launch {
+            try {
+                api.rejectRoof(id, RoofVerifyRequest(null, note))
+                _toast.value = "Listing flagged."
+                loadAdmin()
+            } catch (t: Throwable) {
+                _error.value = messageOf(t)
+            }
+        }
+    }
+
+    fun adminDeleteRoof(id: String) {
+        viewModelScope.launch {
+            try {
+                api.adminDeleteRoof(id)
+                _toast.value = "Listing deleted."
                 loadAdmin()
                 loadRoofs()
             } catch (t: Throwable) {
@@ -334,6 +601,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /* --------------------------------- AI -------------------------------- */
+
+    fun loadAiStatus() {
+        viewModelScope.launch {
+            runCatching { api.aiStatus().data }.onSuccess { _aiStatus.value = it }
+        }
+    }
 
     fun ask(question: String) {
         if (question.isBlank() || _aiThinking.value) return
@@ -368,8 +641,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         answer = ai.askAi(AskRequest(lastQuestion)).data?.answer
                     } catch (t: Throwable) {
                         lastError = t
-                        // Retry once — the first call is often just the free
-                        // hosting container waking up.
                         if (attempt < 2) delay(2500)
                     }
                 }

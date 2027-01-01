@@ -41,6 +41,8 @@ fun AuthScreen(
     var password by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("seeker") }
     var showForgot by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var consent by remember { mutableStateOf(false) }
     val busy by vm.busy.collectAsState()
 
     Scaffold(
@@ -118,6 +120,29 @@ fun AuthScreen(
                     RoleChip("Property owner", "List my rooftop", role == "owner", Modifier.weight(1f)) { role = "owner" }
                     RoleChip("Business", "Lease space", role == "seeker", Modifier.weight(1f)) { role = "seeker" }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = consent,
+                        onCheckedChange = { consent = it },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = Green,
+                            uncheckedColor = Line2,
+                            checkmarkColor = GreenDark
+                        )
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Column {
+                        Text("I agree to the privacy policy", color = Text2, fontSize = 12.5.sp)
+                        Text(
+                            "Tap to read what VyomAcre keeps",
+                            color = Green,
+                            fontSize = 11.sp,
+                            modifier = Modifier.clickable { showPrivacy = true }
+                        )
+                    }
+                }
             } else {
                 Field("Email", email, KeyboardType.Email) { email = it }
                 Field("Password", password, KeyboardType.Password, true) { password = it }
@@ -134,7 +159,7 @@ fun AuthScreen(
             Button(
                 onClick = {
                     if (isLogin) vm.login(email, password)
-                    else vm.signup(name, email, phone, password, role)
+                    else vm.signup(name, email, phone, password, role, consent)
                 },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -162,7 +187,12 @@ fun AuthScreen(
     }
 
     if (showForgot) {
-        ForgotPasswordDialog { showForgot = false }
+        ForgotPasswordScreen(vm) { showForgot = false }
+        return
+    }
+    if (showPrivacy) {
+        PrivacyScreen { showPrivacy = false }
+        return
     }
 }
 

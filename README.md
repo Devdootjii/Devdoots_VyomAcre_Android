@@ -31,7 +31,7 @@ This repository contains the **Android application only**. The web frontend, Fas
 | | |
 |---|---|
 | Package | `com.devdoots.vyomacre` |
-| Version | **4.0** (versionCode 5) |
+| Version | **5.0** (versionCode 6) |
 | Min SDK | 26 (Android 8.0) |
 | Target / Compile SDK | 34 (Android 14) |
 | Language | Kotlin 1.9.24 |
@@ -81,8 +81,29 @@ Platform counters and the verification queue with approve / reject.
 **Help centre & About**
 Expandable FAQs taken from the web Help page, quick actions, the platform story, live feature list, roadmap and team.
 
+**Photos & video**
+Owners attach photos and a video to a listing. Files go straight from the phone to Cloudinary with the unsigned preset from `GET /api/roofs/media-config`, then the returned URL is attached with `POST /api/roofs/{id}/media`. Limits (min/max photos and videos) come from the same config call. The listing detail screen shows the gallery.
+
 **Digital agreements**
-From any lease request (owner inbox or business requests), the app generates a **PDF draft agreement** on-device and hands it to the Android share sheet. Clearly labelled as a draft, not a legally executed contract.
+An accepted lease has a real agreement, read from `GET /api/lease-requests/{id}/agreement`: parties, property, terms, status. The app renders it and can generate a **PDF** on-device and hand it to the Android share sheet.
+
+**Rent ledger**
+`GET /api/lease-requests/{id}/rent` gives the month-by-month list with a paid/due summary. Owners can generate the schedule from the agreed terms (`POST .../rent/schedule`) and mark a month paid or due. The owner's UPI ID is shown with a one-tap "Pay via UPI" link.
+
+**Settings**
+Change password (`POST /api/auth/change-password`) and set the payout UPI ID (`POST /api/auth/upi-id`).
+
+**Forgot / reset password**
+`POST /api/auth/forgot-password` sends the reset link; the token from the email can be entered with a new password (`POST /api/auth/reset-password`).
+
+**Privacy & consent**
+Sign-up requires a consent checkbox linked to an in-app privacy policy, matching the backend's `consent` field.
+
+**Lease terms on accept**
+When an owner accepts a request they can set monthly rent, lease length and start date in the same call (`PATCH /api/lease-requests/{id}`).
+
+**Admin extras**
+Beyond the verification queue, admins see every account (`GET /api/admin/users`) and every lease request (`GET /api/admin/leases`).
 
 ---
 
@@ -129,6 +150,23 @@ All backend responses share one envelope:
 | `POST` | `/api/ai/ask` | Gemini assistant |
 | `GET` | `/api/admin/stats` | Admin counters |
 | `GET` | `/api/admin/roofs` | Admin verification queue |
+| `GET` | `/api/roofs/media-config` | Upload config (Cloudinary preset + limits) |
+| `POST` | `/api/roofs/{id}/media` | Attach an uploaded photo / video |
+| `DELETE` | `/api/roofs/{id}/media/{mediaId}` | Remove media |
+| `PATCH` | `/api/roofs/{id}/verify` / `/reject` | Admin verification override |
+| `GET` | `/api/lease-requests/{id}/agreement` | Agreement for an accepted lease |
+| `GET` | `/api/lease-requests/{id}/rent` | Rent ledger + summary |
+| `POST` | `/api/lease-requests/{id}/rent/schedule` | Create the monthly schedule |
+| `PATCH` | `/api/lease-requests/{id}/rent/{entryId}` | Mark a month paid / due |
+| `GET` | `/api/auth/capabilities` | Which auth features the server has on |
+| `POST` | `/api/auth/forgot-password` | Send a reset link |
+| `POST` | `/api/auth/reset-password` | Set a new password from the token |
+| `POST` | `/api/auth/change-password` | Change password while signed in |
+| `POST` | `/api/auth/upi-id` | Save the owner's payout UPI ID |
+| `GET` | `/api/ai/status` | Which AI provider is live |
+| `GET` | `/api/admin/users` | Every account |
+| `GET` | `/api/admin/leases` | Every lease request |
+| `DELETE` | `/api/admin/roofs/{id}` | Admin delete a listing |
 
 ---
 
@@ -142,6 +180,8 @@ All backend responses share one envelope:
 | Networking | Retrofit 2.11 + OkHttp 3 (4.12) + Gson |
 | Async | Kotlin coroutines |
 | Maps | osmdroid 6.1.18 (ArcGIS World Imagery, CARTO Dark) |
+| Images | Coil 2.7 (photo / video thumbnails) |
+| Media upload | Cloudinary unsigned upload (direct from device) |
 | Storage | `SharedPreferences` (JWT + profile) |
 | PDF | `android.graphics.pdf.PdfDocument` + `FileProvider` |
 | Type | Space Grotesk (display) + Inter (body), bundled |
@@ -244,7 +284,8 @@ so repeated questions are served from the backend's 5-minute answer cache.
 │       │   ├── MainActivity.kt            # Compose entry point
 │       │   ├── VyomAcreApp.kt             # Application: API init + osmdroid config
 │       │   ├── data/
-│       │   │   └── Api.kt                 # DTOs, Retrofit service, session store, clients
+│       │   │   ├── Api.kt                 # DTOs, Retrofit service, session store, clients
+│       │   │   └── MediaUploader.kt       # Cloudinary upload (photo / video)
 │       │   ├── vm/
 │       │   │   └── MainViewModel.kt       # Auth, listings, leases, admin, AI state
 │       │   └── ui/
@@ -259,7 +300,8 @@ so repeated questions are served from the backend's 5-minute answer cache.
 │       │           ├── AiProfile.kt       # VyomAI chat, Profile
 │       │           ├── RoleScreens.kt     # Owner / seeker / admin screens
 │       │           ├── HelpAbout.kt       # Help centre, About, roadmap
-│       │           └── Extras.kt          # PDF agreements, forgot-password
+│       │           ├── MediaScreen.kt     # Photos & video for a listing
+│       │           └── Extras.kt          # Agreement + PDF, rent ledger, settings, forgot password, privacy
 │       └── res/
 │           ├── font/                      # Space Grotesk + Inter
 │           ├── mipmap-*/                  # Launcher icons
@@ -280,7 +322,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the full log. Summary:
 
 | Version | Highlights |
 |---|---|
-| **4.0** | Glass/animated bottom dock, AI cache sharing + retry + elapsed timer, full map controls (zoom, locate, satellite/dark, on-map filters), PDF digital agreements, roadmap section |
+| **5.0** | Photos & video (Cloudinary), agreement + rent ledger from the API, lease terms on accept, settings (password, UPI), forgot/reset password, privacy consent, admin users & leases, provider-agnostic AI |
+| 4.0 | Glass/animated bottom dock, AI cache sharing + retry + elapsed timer, full map controls (zoom, locate, satellite/dark, on-map filters), PDF digital agreements, roadmap section |
 | 3.0 | Onboarding screen, Help centre, About, bundled Space Grotesk + Inter, "thinking" indicator, v-badge in-app |
 | 2.1 | Redesigned native UI, help/onboarding content, AI timeout handling |
 | 2.0 | First native Kotlin + Compose client (auth, listings, map, AI, role dashboards) |
@@ -295,8 +338,9 @@ See [CHANGELOG.md](CHANGELOG.md) for the full log. Summary:
   app shares the backend's answer cache and retries once, but heavy use can still be throttled.
 - **Debug signing.** Builds are signed with the local debug keystore, so they are not
   Play-Store distributable and each machine produces a different signature.
-- **Payments, email verification and password reset** are not implemented — they need backend
-  work (see Roadmap).
+- **Automatic payouts** are not implemented — the rent ledger and a UPI pay link exist, but money
+  still moves through the owner's own UPI app.
+- **Google sign-in** exists on the web only; the app uses email + password.
 - **Plots & farmland** are not supported by the backend schema yet; rooftops only.
 
 ---
@@ -310,10 +354,12 @@ Taken from the VyomAcre website's roadmap:
 | Satellite verification | ✅ Live (backend) |
 | Lease marketplace | ✅ Live (backend + app) |
 | AI assistant | ✅ Live (backend + app) |
-| Digital agreements | ✅ In app (PDF draft, on-device) |
+| Digital agreements | ✅ Live (API + on-device PDF) |
+| Rent ledger & UPI pay link | ✅ Live (API + app) |
+| Photos & video on listings | ✅ Live (Cloudinary + app) |
+| Account recovery & verification | ✅ Live (forgot / reset password) |
 | Beyond rooftops — plots & farmland | ⏳ Needs backend schema |
-| Account recovery & verification | ⏳ Needs backend (email verification, reset flow) |
-| Payments & payouts | ⏳ Needs backend (payout ledger + gateway) |
+| Payments & payouts | 🟡 Rent ledger + UPI pay link live; automatic payouts still need a gateway |
 
 ---
 

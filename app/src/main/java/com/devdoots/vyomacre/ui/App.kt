@@ -48,7 +48,11 @@ sealed class Route {
     object Admin : Route()
     object Help : Route()
     object About : Route()
+    object Settings : Route()
+    object Privacy : Route()
     data class Agreement(val leaseId: String) : Route()
+    data class Rent(val leaseId: String) : Route()
+    data class Media(val roofId: String) : Route()
 }
 
 private val tabs = listOf(Route.Home, Route.Explore, Route.Map, Route.Ai, Route.Profile)
@@ -133,14 +137,20 @@ fun VyomAcreRoot(vm: MainViewModel) {
                     onMyRequests = { push(Route.MyRequests) },
                     onAdmin = { push(Route.Admin) },
                     onHelp = { push(Route.Help) },
-                    onAbout = { push(Route.About) }
+                    onAbout = { push(Route.About) },
+                    onSettings = { push(Route.Settings) },
+                    onPrivacy = { push(Route.Privacy) }
                 )
                 is Route.Detail -> ListingDetailScreen(vm, current.id) { pop() }
-                Route.MyRoofs -> MyRoofsScreen(vm, { pop() }) { push(Route.AddRoof) }
-                Route.AddRoof -> AddRoofScreen(vm) { pop() }
+                Route.MyRoofs -> MyRoofsScreen(vm, { pop() }, { push(Route.Media(it)) }) { push(Route.AddRoof) }
+                Route.AddRoof -> AddRoofScreen(vm, { pop() }) { push(Route.Media(it)) }
                 Route.Inbox -> InboxScreen(vm, { pop() }) { push(Route.Agreement(it)) }
                 Route.MyRequests -> MyRequestsScreen(vm, { pop() }) { push(Route.Agreement(it)) }
-                is Route.Agreement -> AgreementScreen(vm, current.leaseId) { pop() }
+                is Route.Agreement -> AgreementScreen(vm, current.leaseId, { pop() }) { push(Route.Rent(current.leaseId)) }
+                is Route.Rent -> RentScreen(vm, current.leaseId) { pop() }
+                is Route.Media -> RoofMediaScreen(vm, current.roofId) { pop() }
+                Route.Settings -> SettingsScreen(vm) { pop() }
+                Route.Privacy -> PrivacyScreen { pop() }
                 Route.Admin -> AdminScreen(vm) { pop() }
                 Route.Help -> HelpScreen(
                     vm = vm,

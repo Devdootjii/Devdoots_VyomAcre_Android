@@ -6,6 +6,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ---
 
+## [5.0] — versionCode 6
+
+Synced with the updated VyomAcre web repo (photos + video, agreement, rent ledger,
+account recovery, privacy consent, admin users & leases, provider-agnostic AI).
+
+### Added
+- **Photos & video on listings** — owners pick images/video from the phone; the app uploads
+  them straight to Cloudinary with the unsigned preset from `GET /api/roofs/media-config`
+  and attaches the URL via `POST /api/roofs/{id}/media`. Min/max limits come from the same
+  call. The listing detail screen shows the gallery (Coil).
+- **Agreement screen from the API** — `GET /api/lease-requests/{id}/agreement` renders
+  parties, property, terms and status; the PDF is generated from that record.
+- **Rent ledger** — month-by-month list with paid/due summary, "create schedule" for owners,
+  mark a month paid or due, and a one-tap UPI pay link with the owner's UPI ID.
+- **Lease terms on accept** — owner sets monthly rent, lease length and start date in the
+  accept dialog.
+- **Settings** — change password and save the payout UPI ID.
+- **Forgot / reset password** — request a reset link and set a new password with the token.
+- **Privacy policy + consent checkbox** on sign-up (matches the backend `consent` field).
+- **Admin: accounts and all lease requests** lists, alongside the verification queue.
+- **AI status** — subtitle is now provider-agnostic ("ask in any language").
+
+### Changed
+- Lease accept/reject now sends the optional term fields (`monthly_rent`, `lease_months`,
+  `start_date`).
+- Listing detail shows the admin-measured area and who verified it.
+
+### Removed
+- The old local-only "draft agreement" screen — replaced by the API-backed agreement.
+
+---
+
 ## [4.0] — versionCode 5
 
 ### Added

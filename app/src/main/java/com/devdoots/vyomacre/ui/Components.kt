@@ -27,7 +27,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Shown inside the app so it is obvious which build is running. */
-const val APP_VERSION = "v4.0"
+const val APP_VERSION = "v5.0"
 
 @Composable
 fun VersionTag(modifier: Modifier = Modifier) {
